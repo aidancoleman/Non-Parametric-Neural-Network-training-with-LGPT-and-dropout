@@ -15,16 +15,16 @@ int main(int argc, char **argv) {
         return -1;
     }
 
-    const char *theta_dir = argv[1];
-    const char *feat_path = argv[2];
-    const char *out_path  = argv[3];
+    const char *theta_dir = argv[1]; //path to directory containing saved posterior samples
+    const char *feat_path = argv[2]; //file name for feature vector
+    const char *out_path  = argv[3]; //where program outputs signals (buy and sell in trading scenario, iris identification)
 
     // Hyperparams (must match training):
     const int n_layers = 3;
     int layer_dims[] = { 64, 256, 128, 3 };
     double dropout_init = 0.2;   // will be overwritten by each theta file
-    double weight_decay = 1e-4;
-    double ard_shape    = 1e-2;
+    double weight_decay = 1e-4; //larger weight decay => I really want my weights to stay small
+    double ard_shape    = 1e-2; //gamma prior hyperparameters regarding automatic relevance determination weights alpha on the weights larger => turn off weight
     double ard_rate     = 1e-2;
     int batch_size      = 1;     // single example at a time
     int input_dim       = layer_dims[0];
@@ -41,8 +41,7 @@ int main(int argc, char **argv) {
 
     // Discover how many theta samples exist in theta_dir
     // (For simplicity, assume samples are named theta_sample_<iter>.bin)
-    // In a real implementation, you would scan the directory with opendir()/readdir().
-    // Here, we’ll illustrate with a hardcoded S and filenames.
+    // In a real implementation, would scan the directory with opendir()/readdir().
 
     const int S = 50;  // number of posterior samples
     const int T = 20;  // number of MC dropout passes per sample
@@ -62,8 +61,8 @@ int main(int argc, char **argv) {
         // Initialize a fresh network and RNG
         NetworkState *net = network_init(n_layers, layer_dims, dropout_init,
                                          weight_decay, ard_shape, ard_rate, batch_size);
-        RNGState *rng = rng_create((uint64_t)time(NULL) + s * 12345);
-        net->rng_state = rng;
+        RNGState *rng = rng_create((uint64_t)time(NULL) + s * 12345); //s is the replica index and each run starts with different random stream
+        net->rng_state = rng; //Saves same RNG pointer inside NetworkState struct so that all parts of network (forward passes, dropout masks, Langevin noise, etc.) can draw from the same random‐number generator instance
 
         // Load the s-th theta sample into net->theta[]
         load_theta(net, sample_files[s], 0);
@@ -75,7 +74,7 @@ int main(int argc, char **argv) {
             for (int l = 0; l < n_layers - 1; ++l) {
                 draw_dropout_mask(&net->layers[l], net->dropout_p, rng);
             }
-            forward_single(net, x_today);
+            forward_single(net, x_today); //single forward pass: first layer: z^(1) = W^(1)x_today + b^(1), i.e. apply activation function and dropout mask and add bias to inputs, store results in net->activations[1], propagate activations forward, then compute pre-softmax outputs at final layer z^(L) and we can optionally apply softmax to get class probabilities in net->activations[L}
             double *probs = net->activations[n_layers];
             // Convert to a single expected return: (prob_long − prob_short)
             outputs[t] = probs[0] - probs[2];
@@ -109,7 +108,7 @@ int main(int argc, char **argv) {
         double d = sample_means[s] - overall_mean;
         overall_var_sum += d * d + sample_vars[s];
     }
-    // Use Var(X) = E[Var(X|θ)] + Var(E[X|θ])
+    // Use Var(X) = E[Var(X|theta)] + Var(E[X|theta])
     double overall_variance = overall_var_sum / S;
 
     // Write trade signal based on mean ± std
